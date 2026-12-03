@@ -30,7 +30,10 @@ export function CategoriesSection() {
     onSuccess: async () => {
       setNewName("");
       setFeedbackError(null);
-      await queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ["transactions"] }),
+      ]);
     },
     onError: (error) => {
       setFeedbackError(
@@ -45,7 +48,10 @@ export function CategoriesSection() {
     onSuccess: async () => {
       setEditingCategory(null);
       setFeedbackError(null);
-      await queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ["transactions"] }),
+      ]);
     },
     onError: (error) => {
       setFeedbackError(
@@ -61,7 +67,10 @@ export function CategoriesSection() {
         setEditingCategory(null);
       }
       setFeedbackError(null);
-      await queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ["transactions"] }),
+      ]);
     },
     onError: (error) => {
       setFeedbackError(

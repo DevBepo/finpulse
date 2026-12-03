@@ -54,6 +54,7 @@ export function AccountsSection() {
       await Promise.all([
         client.invalidateQueries({ queryKey: ["accounts"] }),
         client.invalidateQueries({ queryKey: ["sync-runs"] }),
+        client.invalidateQueries({ queryKey: ["transactions"] }),
       ]);
     },
   });

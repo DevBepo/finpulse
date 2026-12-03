@@ -46,3 +46,11 @@ In mock mode, choose **Sync Now** to import the example Checking Account and Cre
 The first successful import requests 90 days of history. Later imports request a 15-day overlap before the last successful completion. Database upserts refresh provider fields while preserving Manual Overrides. Each Account and its fetched Transactions commit together. Category deletion atomically reassigns both default and override references to Uncategorized.
 
 Integration tests share one dedicated `*_test` PostgreSQL database and run files serially. Never point `TEST_DATABASE_URL` at a development database.
+
+## Unified Ledger
+
+The dashboard combines Checking Account and Credit Card Transactions with month, Account, Category, and description filters. Rows show the Accounting Date, effective Category and kind, exact BRL amounts, Pending badges, and installment progress when available. Syncing or changing Categories refreshes the ledger automatically.
+
+`GET /api/transactions` returns `{ transactions }`. Combine optional `month=YYYY-MM`, `accountId`, `categoryId`, and `search` query parameters. Month uses the stored Accounting Date; Category and kind resolve Manual Overrides before provider defaults. Description search is a case-insensitive literal substring, including characters such as `%`, `_`, and `\`. Results exclude Cancelled Transactions, sort by Accounting Date descending, and break same-date ties by ID ascending.
+
+Transaction DTOs include Account name/type, effective `categoryId`, `categoryName`, and `kind`, plus separate default/override fields, provider metadata, and installment metadata. Monetary amounts use non-negative safe integer `amountMinorUnits` and a currency code. Invalid filters return HTTP 400 with `INVALID_TRANSACTION_FILTERS`.

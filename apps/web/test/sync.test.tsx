@@ -29,6 +29,8 @@ it("triggers a Sync Run and refreshes exact BRL Account cards and latest status"
     if (url === "/api/health")
       return Response.json({ status: "ok", database: "up" });
     if (url === "/api/categories") return Response.json({ categories: [] });
+    if (url.startsWith("/api/transactions"))
+      return Response.json({ transactions: [] });
     if (url === "/api/sync-runs" && init?.method === "POST") {
       synced = true;
       return Response.json(syncRunResponseSchema.parse({ syncRun: run }), {
@@ -106,6 +108,8 @@ it("disables Sync Now while syncing and displays a failed Sync Run", async () =>
     if (url === "/api/health")
       return Response.json({ status: "ok", database: "up" });
     if (url === "/api/categories") return Response.json({ categories: [] });
+    if (url.startsWith("/api/transactions"))
+      return Response.json({ transactions: [] });
     if (url === "/api/accounts")
       return Response.json(accountsListResponseSchema.parse({ accounts: [] }));
     if (url === "/api/sync-runs" && init?.method === "POST")
