@@ -13,7 +13,7 @@ docker compose up -d --wait
 pnpm dev
 ```
 
-Open the URL printed by Vite. The web app proxies `/api/health` to Fastify. The API returns HTTP 200 when it can query PostgreSQL and HTTP 503 when the database is unavailable.
+Open the URL printed by Vite. The web app proxies `/api` requests to Fastify. The health endpoint returns HTTP 200 when it can query PostgreSQL and HTTP 503 when the database is unavailable.
 
 Compose initializes `finpulse_dev` and `finpulse_test` in its PostgreSQL volume on first startup. Keep the connection URLs in `.env` in sync with the local PostgreSQL credentials and port. The API uses `DATABASE_URL` and defaults to port 3000 and the `America/Sao_Paulo` timezone.
 
@@ -58,3 +58,11 @@ The dashboard combines Checking Account and Credit Card Transactions with month,
 `GET /api/transactions` returns `{ transactions }`. Combine optional `month=YYYY-MM`, `accountId`, `categoryId`, and `search` query parameters. Month uses the stored Accounting Date; Category and kind resolve Manual Overrides before provider defaults. Description search is a case-insensitive literal substring, including characters such as `%`, `_`, and `\`. Results exclude Cancelled Transactions, sort by Accounting Date descending, and break same-date ties by ID ascending.
 
 Transaction DTOs include Account name/type, effective `categoryId`, `categoryName`, and `kind`, plus separate default/override fields, provider metadata, and installment metadata. Monetary amounts use non-negative safe integer `amountMinorUnits` and a currency code. Invalid filters return HTTP 400 with `INVALID_TRANSACTION_FILTERS`.
+
+## Monthly Summary
+
+Choose a month in the summary to see Income, net Expenses, Net Cashflow, and a Category spending table and chart. The mock provider includes activity in the previous month and a Pending purchase in the current month; select the previous month after the first sync to explore its settled spending.
+
+`GET /api/summary?month=YYYY-MM` groups Transactions by their stored Accounting Date and effective Category and kind. Only Posted Transactions count. Internal Transfers are excluded; Refunds reduce their Category's spending and total Expenses. Net Cashflow equals Income minus net Expenses. A Category can have negative net spending when its Refunds exceed its Expenses. Empty months return zero totals and an empty breakdown.
+
+Amounts are exact integer minor units with a currency code. Aggregation uses BigInt internally and rejects totals outside the safe integer response range with HTTP 422 (`SUMMARY_AMOUNT_OUT_OF_RANGE`). Invalid months return HTTP 400 (`INVALID_MONTH`).
