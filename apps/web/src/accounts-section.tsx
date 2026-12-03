@@ -55,6 +55,7 @@ export function AccountsSection() {
         client.invalidateQueries({ queryKey: ["accounts"] }),
         client.invalidateQueries({ queryKey: ["sync-runs"] }),
         client.invalidateQueries({ queryKey: ["transactions"] }),
+        client.invalidateQueries({ queryKey: ["summary"] }),
       ]);
     },
   });
