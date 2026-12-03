@@ -1,10 +1,12 @@
-export const UNCATEGORIZED_CATEGORY_SLUG = "uncategorized";
+import type { DefaultCategorySlug } from "./open-finance.js";
+
+export const UNCATEGORIZED_CATEGORY_SLUG: DefaultCategorySlug = "uncategorized";
 export const MAX_CATEGORY_NAME_LENGTH = 80;
 
 const CONTROL_CHAR_PATTERN = /\p{Cc}/u;
 
 export interface DefaultCategorySeed {
-  readonly slug: string;
+  readonly slug: DefaultCategorySlug;
   readonly name: string;
   readonly isSystem: boolean;
 }
