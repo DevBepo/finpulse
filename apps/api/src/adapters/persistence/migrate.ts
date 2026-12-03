@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type SQL, sql } from "drizzle-orm";
 import { DEFAULT_CATEGORIES } from "../../domain/category.js";
+import { migrateSync } from "./sync-migrate.js";
 
 export interface SqlExecutor {
   execute(query: SQL): Promise<unknown>;
@@ -37,4 +38,5 @@ export async function migrateDatabase(db: SqlExecutor): Promise<void> {
   `);
 
   await seedDefaultCategories(db);
+  await migrateSync(db);
 }

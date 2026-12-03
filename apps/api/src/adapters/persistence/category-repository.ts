@@ -119,13 +119,28 @@ export function createDrizzleCategoryRepository(
 
     async delete(id) {
       const db = await getDatabase();
-      const deleted = await db
-        .delete(categoriesTable)
-        .where(
-          and(eq(categoriesTable.id, id), eq(categoriesTable.isSystem, false)),
-        )
-        .returning({ id: categoriesTable.id });
-      return deleted.length > 0;
+      return db.transaction(async (tx) => {
+        const targets = await tx.execute<{ id: string }>(
+          sql`SELECT id FROM categories WHERE id = ${id} AND is_system = false FOR UPDATE`,
+        );
+        if (targets.length === 0) return false;
+        const fallback = await tx.execute<{ id: string }>(
+          sql`SELECT id FROM categories WHERE slug = 'uncategorized' FOR SHARE`,
+        );
+        const fallbackId = fallback[0]?.id;
+        if (!fallbackId) throw new Error("Uncategorized Category is missing");
+        await tx.execute(
+          sql`UPDATE transactions SET default_category_id = ${fallbackId} WHERE default_category_id = ${id}`,
+        );
+        await tx.execute(
+          sql`UPDATE transactions SET category_override_id = ${fallbackId} WHERE category_override_id = ${id}`,
+        );
+        const deleted = await tx
+          .delete(categoriesTable)
+          .where(eq(categoriesTable.id, id))
+          .returning({ id: categoriesTable.id });
+        return deleted.length > 0;
+      });
     },
   };
 }

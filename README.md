@@ -34,3 +34,15 @@ Run `pnpm format` to apply formatting. `pnpm test` runs every Vitest project and
 This repository follows **Spec-Driven Development** using [mattpocock/skills](https://github.com/mattpocock/skills):
 
 `grill-with-docs` → `to-spec` → `to-tickets` → `implement-spec` (TDD + subagents) → `code-review` → `pr` → `retro`
+
+## Sync and Account snapshots
+
+In mock mode, choose **Sync Now** to import the example Checking Account and Credit Card, then see their latest provider balances and credit limit. In live mode, the API uses the Pluggy credentials configured in backend environment variables. Snapshot balances come directly from the provider; they are not calculated from imported transaction history.
+
+- `POST /api/sync-runs` completes a Sync Run and returns HTTP 201 with `{ syncRun }`, including `SUCCEEDED` or `FAILED` status, timestamps, and transaction counts (`fetched`, `inserted`, `updated`, `cancelled`).
+- `GET /api/sync-runs` returns `{ syncRuns }`, newest first, limited to 20 runs.
+- `GET /api/accounts` returns `{ accounts }` with exact integer `balanceMinorUnits`, `currency`, optional `creditLimit` (`{ minorUnits, currency }` or `null`), and `lastSyncedAt`.
+
+The first successful import requests 90 days of history. Later imports request a 15-day overlap before the last successful completion. Database upserts refresh provider fields while preserving Manual Overrides. Each Account and its fetched Transactions commit together. Category deletion atomically reassigns both default and override references to Uncategorized.
+
+Integration tests share one dedicated `*_test` PostgreSQL database and run files serially. Never point `TEST_DATABASE_URL` at a development database.
