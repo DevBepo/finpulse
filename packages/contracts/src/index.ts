@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export * from "./categories.js";
+
 export const healthResponseSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("ok"), database: z.literal("up") }),
   z.object({ status: z.literal("unavailable"), database: z.literal("down") }),
