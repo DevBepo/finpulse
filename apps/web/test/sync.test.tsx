@@ -29,6 +29,15 @@ it("triggers a Sync Run and refreshes exact BRL Account cards and latest status"
     if (url === "/api/health")
       return Response.json({ status: "ok", database: "up" });
     if (url === "/api/categories") return Response.json({ categories: [] });
+    if (url.startsWith("/api/summary?"))
+      return Response.json({
+        month: new URL(url, "http://localhost").searchParams.get("month"),
+        currency: "BRL",
+        totalIncome: 0,
+        totalExpenses: 0,
+        netCashflow: 0,
+        categories: [],
+      });
     if (url === "/api/sync-runs" && init?.method === "POST") {
       synced = true;
       return Response.json(syncRunResponseSchema.parse({ syncRun: run }), {
@@ -106,6 +115,15 @@ it("disables Sync Now while syncing and displays a failed Sync Run", async () =>
     if (url === "/api/health")
       return Response.json({ status: "ok", database: "up" });
     if (url === "/api/categories") return Response.json({ categories: [] });
+    if (url.startsWith("/api/summary?"))
+      return Response.json({
+        month: new URL(url, "http://localhost").searchParams.get("month"),
+        currency: "BRL",
+        totalIncome: 0,
+        totalExpenses: 0,
+        netCashflow: 0,
+        categories: [],
+      });
     if (url === "/api/accounts")
       return Response.json(accountsListResponseSchema.parse({ accounts: [] }));
     if (url === "/api/sync-runs" && init?.method === "POST")
@@ -149,6 +167,15 @@ it("recovers the disabled trigger after a remote RUNNING Sync Run expires and di
     if (url === "/api/health")
       return Response.json({ status: "ok", database: "up" });
     if (url === "/api/categories") return Response.json({ categories: [] });
+    if (url.startsWith("/api/summary?"))
+      return Response.json({
+        month: new URL(url, "http://localhost").searchParams.get("month"),
+        currency: "BRL",
+        totalIncome: 0,
+        totalExpenses: 0,
+        netCashflow: 0,
+        categories: [],
+      });
     if (url === "/api/accounts") return Response.json({ accounts: [] });
     return Response.json(
       syncRunsListResponseSchema.parse({
@@ -196,6 +223,15 @@ it("refreshes after a conflicting trigger, blocks duplicates, and permits a retr
     if (url === "/api/health")
       return Response.json({ status: "ok", database: "up" });
     if (url === "/api/categories") return Response.json({ categories: [] });
+    if (url.startsWith("/api/summary?"))
+      return Response.json({
+        month: new URL(url, "http://localhost").searchParams.get("month"),
+        currency: "BRL",
+        totalIncome: 0,
+        totalExpenses: 0,
+        netCashflow: 0,
+        categories: [],
+      });
     if (url === "/api/accounts") return Response.json({ accounts: [] });
     if (init?.method === "POST") {
       posts++;
