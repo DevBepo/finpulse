@@ -7,6 +7,7 @@ import {
   fetchCategories,
   renameCategory,
 } from "./categories-api.js";
+import { SUMMARY_QUERY_KEY } from "./summary-section.js";
 
 export const CATEGORIES_QUERY_KEY = ["categories"] as const;
 
@@ -31,6 +32,7 @@ export function CategoriesSection() {
       setNewName("");
       setFeedbackError(null);
       await queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY });
+      await queryClient.invalidateQueries({ queryKey: SUMMARY_QUERY_KEY });
     },
     onError: (error) => {
       setFeedbackError(
@@ -46,6 +48,7 @@ export function CategoriesSection() {
       setEditingCategory(null);
       setFeedbackError(null);
       await queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY });
+      await queryClient.invalidateQueries({ queryKey: SUMMARY_QUERY_KEY });
     },
     onError: (error) => {
       setFeedbackError(
@@ -62,6 +65,7 @@ export function CategoriesSection() {
       }
       setFeedbackError(null);
       await queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY });
+      await queryClient.invalidateQueries({ queryKey: SUMMARY_QUERY_KEY });
     },
     onError: (error) => {
       setFeedbackError(

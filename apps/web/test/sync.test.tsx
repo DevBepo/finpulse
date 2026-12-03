@@ -132,10 +132,11 @@ it("disables Sync Now while syncing and displays a failed Sync Run", async () =>
       status: 201,
     }),
   );
-  expect(await screen.findByRole("alert")).toHaveProperty(
-    "textContent",
-    run.error,
-  );
+  expect(
+    await within(screen.getByRole("region", { name: "Accounts" })).findByRole(
+      "alert",
+    ),
+  ).toHaveProperty("textContent", run.error);
   expect(screen.getByRole("button", { name: "Sync Now" })).toHaveProperty(
     "disabled",
     false,
