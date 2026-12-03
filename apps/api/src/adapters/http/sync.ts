@@ -4,7 +4,11 @@ import {
   syncRunsListResponseSchema,
 } from "@finpulse/contracts";
 import type { FastifyInstance } from "fastify";
-import type { createSyncService, SyncRun } from "../../domain/sync.js";
+import {
+  type createSyncService,
+  SyncConflictError,
+  type SyncRun,
+} from "../../domain/sync.js";
 
 function serializeRun(run: SyncRun) {
   return {
@@ -31,9 +35,17 @@ export function registerSyncRoutes(
     }),
   );
   app.post("/api/sync-runs", async (_request, reply) => {
-    const run = await service.sync();
-    return reply
-      .code(201)
-      .send(syncRunResponseSchema.parse({ syncRun: serializeRun(run) }));
+    try {
+      const run = await service.sync();
+      return reply
+        .code(201)
+        .send(syncRunResponseSchema.parse({ syncRun: serializeRun(run) }));
+    } catch (error) {
+      if (error instanceof SyncConflictError)
+        return reply
+          .code(409)
+          .send({ code: "SYNC_RUNNING", message: error.message });
+      throw error;
+    }
   });
 }

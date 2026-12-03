@@ -9,6 +9,7 @@ it("defaults APP_TIMEZONE to São Paulo, port to 3000, and PLUGGY_MODE to mock",
     databaseUrl,
     timeZone: "America/Sao_Paulo",
     port: 3000,
+    syncStaleLockTimeoutMs: 600_000,
     pluggy: {
       mode: "mock",
     },
@@ -27,6 +28,7 @@ it("reads explicit timezone, port, and mock Pluggy settings without credentials"
     databaseUrl,
     timeZone: "UTC",
     port: 4000,
+    syncStaleLockTimeoutMs: 600_000,
     pluggy: {
       mode: "mock",
     },
@@ -46,6 +48,7 @@ it("reads live Pluggy credentials when PLUGGY_MODE=live", () => {
     databaseUrl,
     timeZone: "America/Sao_Paulo",
     port: 3000,
+    syncStaleLockTimeoutMs: 600_000,
     pluggy: {
       mode: "live",
       clientId: "client-123",
@@ -110,4 +113,21 @@ it("does not leak DATABASE_URL or Pluggy secrets when config validation fails", 
   expect(String(thrown)).toMatch(/DATABASE_URL/);
   expect(inspect(thrown)).not.toContain(placeholderSecret);
   expect(inspect(thrown)).not.toContain("top_secret_pluggy_value_999");
+});
+
+it("accepts a positive stale-lock timeout and rejects unsafe values", () => {
+  expect(
+    readConfig({
+      DATABASE_URL: databaseUrl,
+      SYNC_STALE_LOCK_TIMEOUT_MS: "120000",
+    }),
+  ).toMatchObject({ syncStaleLockTimeoutMs: 120000 });
+  for (const value of ["0", "-1", "1.5", "no", "9007199254740992"]) {
+    expect(() =>
+      readConfig({
+        DATABASE_URL: databaseUrl,
+        SYNC_STALE_LOCK_TIMEOUT_MS: value,
+      }),
+    ).toThrow(/SYNC_STALE_LOCK_TIMEOUT_MS/);
+  }
 });

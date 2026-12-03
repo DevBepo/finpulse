@@ -31,4 +31,11 @@ export async function migrateSync(db: SqlExecutor) {
     fetched integer NOT NULL DEFAULT 0, inserted integer NOT NULL DEFAULT 0,
     updated integer NOT NULL DEFAULT 0, cancelled integer NOT NULL DEFAULT 0, error text
   )`);
+  // Repair historical duplicates before installing the database-enforced mutex.
+  await db.execute(
+    sql`UPDATE sync_runs SET status = 'FAILED', finished_at = clock_timestamp(), error = 'Sync interrupted during migration. Try syncing again.' WHERE status = 'RUNNING' AND id NOT IN (SELECT id FROM sync_runs WHERE status = 'RUNNING' ORDER BY started_at DESC, id DESC LIMIT 1)`,
+  );
+  await db.execute(
+    sql`CREATE UNIQUE INDEX IF NOT EXISTS sync_runs_single_running_idx ON sync_runs(status) WHERE status = 'RUNNING'`,
+  );
 }

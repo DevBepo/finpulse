@@ -32,6 +32,12 @@ const envSchema = z
       .transform(Number)
       .pipe(z.number().int().min(1).max(65_535))
       .default(3000),
+    SYNC_STALE_LOCK_TIMEOUT_MS: z
+      .string()
+      .regex(/^\d+$/)
+      .transform(Number)
+      .pipe(z.number().int().positive().max(Number.MAX_SAFE_INTEGER))
+      .default(600_000),
     PLUGGY_MODE: z.enum(["mock", "live"]).default("mock"),
     PLUGGY_CLIENT_ID: optionalTrimmedString,
     PLUGGY_CLIENT_SECRET: optionalTrimmedString,
@@ -78,6 +84,7 @@ export type AppConfig = {
   readonly databaseUrl: string;
   readonly timeZone: string;
   readonly port: number;
+  readonly syncStaleLockTimeoutMs: number;
   readonly pluggy: PluggyConfig;
 };
 
@@ -98,6 +105,7 @@ export function readConfig(env: NodeJS.ProcessEnv): AppConfig {
     databaseUrl: parsed.DATABASE_URL,
     timeZone: parsed.APP_TIMEZONE,
     port: parsed.API_PORT,
+    syncStaleLockTimeoutMs: parsed.SYNC_STALE_LOCK_TIMEOUT_MS,
     pluggy,
   };
 }

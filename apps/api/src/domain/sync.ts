@@ -1,9 +1,18 @@
 import { toAccountingDate } from "./accounting-date.js";
-import type {
-  OpenFinanceProvider,
-  ProviderAccount,
-  ProviderTransaction,
+import {
+  type OpenFinanceProvider,
+  OpenFinanceProviderError,
+  type ProviderAccount,
+  type ProviderTransaction,
 } from "./open-finance.js";
+
+export class SyncConflictError extends Error {
+  constructor() {
+    super(
+      "A Sync Run is already running. Wait for it to finish and try again.",
+    );
+  }
+}
 
 export type SyncCounts = {
   fetched: number;
@@ -29,6 +38,8 @@ export interface SyncRepository {
     account: ProviderAccount,
     transactions: ReconciledTransaction[],
     syncedAt: Date,
+    window: { from: Date; to: Date },
+    runId: string,
   ): Promise<SyncCounts>;
   finish(
     id: string,
@@ -45,6 +56,24 @@ export function syncWindowStart(now: Date, lastSucceededAt: Date | null): Date {
     (lastSucceededAt ?? now).getTime() -
       (lastSucceededAt ? 15 : 90) * 86_400_000,
   );
+}
+function syncFailureMessage(error: unknown): string {
+  // Select trusted copy by code; provider messages and causes may contain credentials or payloads.
+  if (error instanceof OpenFinanceProviderError) {
+    switch (error.code) {
+      case "CONSENT_EXPIRED":
+        return "Open Finance consent needs renewal. Renew your Banco Inter connection in Meu Pluggy and try syncing again.";
+      case "AUTHENTICATION_FAILED":
+        return "Meu Pluggy authentication failed. Verify PLUGGY_CLIENT_ID and PLUGGY_CLIENT_SECRET in backend configuration.";
+      case "ITEM_NOT_FOUND":
+        return "Meu Pluggy connection was not found. Verify PLUGGY_ITEM_ID in backend configuration.";
+      case "RATE_LIMITED":
+        return "Meu Pluggy rate limit reached. Wait a moment and try syncing again.";
+      case "PROVIDER_UNAVAILABLE":
+        return "Meu Pluggy is temporarily unavailable. Try syncing again shortly.";
+    }
+  }
+  return "Sync failed. Verify your Open Finance connection and try again.";
 }
 export function createSyncService(
   repository: SyncRepository,
@@ -95,10 +124,13 @@ export function createSyncService(
             account,
             reconciled,
             new Date(),
+            { from, to: startedAt },
+            run.id,
           );
           counts.fetched += result.fetched;
           counts.inserted += result.inserted;
           counts.updated += result.updated;
+          counts.cancelled += result.cancelled;
         }
         return await repository.finish(
           run.id,
@@ -107,13 +139,13 @@ export function createSyncService(
           new Date(),
           null,
         );
-      } catch {
+      } catch (error) {
         return repository.finish(
           run.id,
           "FAILED",
           counts,
           new Date(),
-          "Sync failed. Verify your Open Finance connection and try again.",
+          syncFailureMessage(error),
         );
       }
     },

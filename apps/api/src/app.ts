@@ -16,10 +16,12 @@ export function createApp({
   healthCheckTimeoutMs,
   provider = createMockPluggyProvider(),
   timeZone = "America/Sao_Paulo",
+  syncStaleLockTimeoutMs = 600_000,
 }: {
   databaseUrl: string;
   provider?: OpenFinanceProvider;
   timeZone?: string;
+  syncStaleLockTimeoutMs?: number;
   logger?: boolean;
   healthCheckTimeoutMs?: number;
 }) {
@@ -36,7 +38,7 @@ export function createApp({
   registerSyncRoutes(
     app,
     createSyncService(
-      createSyncRepository(database.getDatabase),
+      createSyncRepository(database.getDatabase, syncStaleLockTimeoutMs),
       provider,
       timeZone,
     ),
