@@ -1,6 +1,11 @@
 ﻿import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-import type { Account, SyncRepository, SyncRun } from "../../domain/sync.js";
+import {
+  type Account,
+  SyncConflictError,
+  type SyncRepository,
+  type SyncRun,
+} from "../../domain/sync.js";
 import type { AppDatabase } from "./category-repository.js";
 
 type RunRow = {
@@ -29,15 +34,27 @@ function run(row: RunRow): SyncRun {
 }
 export function createSyncRepository(
   getDatabase: () => Promise<AppDatabase>,
+  staleLockTimeoutMs = 600_000,
 ): SyncRepository {
   return {
     async start(startedAt) {
       const db = await getDatabase();
-      const rows = await db.execute<RunRow>(
-        sql`INSERT INTO sync_runs(id, started_at, status) VALUES (${randomUUID()}, ${startedAt.toISOString()}, 'RUNNING') RETURNING *`,
-      );
-      if (!rows[0]) throw new Error("Sync Run was not persisted");
-      return run(rows[0]);
+      return db.transaction(async (tx) => {
+        // Serialize acquisition across all processes; the partial unique index is the final invariant.
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(61374601)`);
+        await tx.execute(
+          sql`UPDATE sync_runs SET status = 'FAILED', finished_at = clock_timestamp(), error = 'Sync timed out. The previous worker stopped responding. Try syncing again.' WHERE status = 'RUNNING' AND started_at <= clock_timestamp() - (${staleLockTimeoutMs} * interval '1 millisecond')`,
+        );
+        const active = await tx.execute(
+          sql`SELECT id FROM sync_runs WHERE status = 'RUNNING'`,
+        );
+        if (active.length) throw new SyncConflictError();
+        const rows = await tx.execute<RunRow>(
+          sql`INSERT INTO sync_runs(id, started_at, status) VALUES (${randomUUID()}, ${startedAt.toISOString()}, 'RUNNING') RETURNING *`,
+        );
+        if (!rows[0]) throw new Error("Sync Run was not persisted");
+        return run(rows[0]);
+      });
     },
     async lastSucceededAt() {
       const db = await getDatabase();
@@ -46,9 +63,14 @@ export function createSyncRepository(
       );
       return rows[0] ? new Date(rows[0].finished_at) : null;
     },
-    async reconcile(account, transactions, syncedAt) {
+    async reconcile(account, transactions, syncedAt, window, runId) {
       const db = await getDatabase();
       return db.transaction(async (tx) => {
+        // Hold ownership until this account commits. Expiration must take the same row lock.
+        const owner = await tx.execute(
+          sql`SELECT id FROM sync_runs WHERE id = ${runId} AND status = 'RUNNING' FOR UPDATE`,
+        );
+        if (!owner.length) throw new Error("Sync Run no longer owns the lock");
         const accounts = await tx.execute<{
           id: string;
         }>(sql`INSERT INTO accounts (id, provider, external_id, name, type, balance_minor_units, currency, credit_limit_minor_units, credit_limit_currency, last_synced_at)
@@ -83,19 +105,45 @@ export function createSyncRepository(
           if (result[0].inserted) counts.inserted++;
           else counts.updated++;
         }
+        const present = transactions.map(
+          (transaction) => transaction.externalId,
+        );
+        const absent = present.length
+          ? sql`AND external_id NOT IN (${sql.join(
+              present.map((id) => sql`${id}`),
+              sql`, `,
+            )})`
+          : sql``;
+        const cancelled = await tx.execute(
+          sql`UPDATE transactions SET status = 'CANCELLED' WHERE account_id = ${accountId} AND status = 'PENDING' AND occurred_at >= ${window.from.toISOString()} AND occurred_at <= ${window.to.toISOString()} ${absent} RETURNING id`,
+        );
+        counts.cancelled = cancelled.length;
+        await tx.execute(
+          sql`UPDATE sync_runs SET fetched = fetched + ${counts.fetched}, inserted = inserted + ${counts.inserted}, updated = updated + ${counts.updated}, cancelled = cancelled + ${counts.cancelled} WHERE id = ${runId}`,
+        );
         return counts;
       });
     },
     async finish(id, status, counts, finishedAt, error) {
       const db = await getDatabase();
       const rows = await db.execute<RunRow>(
-        sql`UPDATE sync_runs SET status = ${status}, finished_at = ${finishedAt.toISOString()}, fetched = ${counts.fetched}, inserted = ${counts.inserted}, updated = ${counts.updated}, cancelled = ${counts.cancelled}, error = ${error} WHERE id = ${id} RETURNING *`,
+        sql`UPDATE sync_runs SET status = ${status}, finished_at = ${finishedAt.toISOString()}, fetched = ${counts.fetched}, inserted = ${counts.inserted}, updated = ${counts.updated}, cancelled = ${counts.cancelled}, error = ${error} WHERE id = ${id} AND status = 'RUNNING' RETURNING *`,
       );
-      if (!rows[0]) throw new Error("Sync Run was not persisted");
-      return run(rows[0]);
+      const row =
+        rows[0] ??
+        (
+          await db.execute<RunRow>(
+            sql`SELECT * FROM sync_runs WHERE id = ${id}`,
+          )
+        )[0];
+      if (!row) throw new Error("Sync Run was not persisted");
+      return run(row);
     },
     async listRuns() {
       const db = await getDatabase();
+      await db.execute(
+        sql`UPDATE sync_runs SET status = 'FAILED', finished_at = clock_timestamp(), error = 'Sync timed out. The previous worker stopped responding. Try syncing again.' WHERE status = 'RUNNING' AND started_at <= clock_timestamp() - (${staleLockTimeoutMs} * interval '1 millisecond')`,
+      );
       return (
         await db.execute<RunRow>(
           sql`SELECT * FROM sync_runs ORDER BY started_at DESC, id DESC LIMIT 20`,

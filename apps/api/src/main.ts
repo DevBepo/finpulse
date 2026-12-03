@@ -7,6 +7,7 @@ const app = createApp({
   databaseUrl: config.databaseUrl,
   logger: true,
   timeZone: config.timeZone,
+  syncStaleLockTimeoutMs: config.syncStaleLockTimeoutMs,
   provider: createOpenFinanceProvider(config.pluggy),
 });
 

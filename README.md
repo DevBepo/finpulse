@@ -47,6 +47,10 @@ The first successful import requests 90 days of history. Later imports request a
 
 Integration tests share one dedicated `*_test` PostgreSQL database and run files serially. Never point `TEST_DATABASE_URL` at a development database.
 
+A database-enforced mutex allows only one `RUNNING` Sync Run. Concurrent triggers return HTTP 409 (`SYNC_RUNNING`) before contacting the provider. `SYNC_STALE_LOCK_TIMEOUT_MS` configures expiration (default `600000`, ten minutes). Triggering a sync or reading recent runs expires stale workers to `FAILED`; the UI polls while a run is active so it can recover after a crash. Expired workers cannot commit another Account or change their terminal status. An Account already committed before a later failure remains synced, with its counts retained.
+
+Missing Pending Transactions are cancelled only when their original UTC timestamp falls in the precise fetched `from`/`to` window. Posted Transactions and Pending Transactions outside that window are preserved. Settlement updates retain internal IDs and Manual Overrides. Failure messages use sanitized guidance; renew an expired Banco Inter consent in Meu Pluggy, verify backend credentials for authentication failures, or retry later for transient errors. Provider payloads and secrets are never included in Sync Run errors.
+
 ## Unified Ledger
 
 The dashboard combines Checking Account and Credit Card Transactions with month, Account, Category, and description filters. Rows show the Accounting Date, effective Category and kind, exact BRL amounts, Pending badges, and installment progress when available. Syncing or changing Categories refreshes the ledger automatically.

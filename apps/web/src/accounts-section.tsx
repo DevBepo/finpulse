@@ -1,9 +1,10 @@
-﻿import {
+import {
   accountsListResponseSchema,
   syncRunResponseSchema,
   syncRunsListResponseSchema,
 } from "@finpulse/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { readCategoryApiError } from "./categories-api.js";
 
 function formatMoney(minorUnits: number, currency: string): string {
@@ -36,6 +37,8 @@ export function AccountsSection() {
   });
   const runs = useQuery({
     queryKey: ["sync-runs"],
+    refetchInterval: (query) =>
+      query.state.data?.[0]?.status === "RUNNING" ? 1000 : false,
     queryFn: async () =>
       syncRunsListResponseSchema.parse(await getJson("/api/sync-runs"))
         .syncRuns,
@@ -50,7 +53,7 @@ export function AccountsSection() {
         );
       return syncRunResponseSchema.parse(await response.json()).syncRun;
     },
-    onSuccess: async () => {
+    onSettled: async () => {
       await Promise.all([
         client.invalidateQueries({ queryKey: ["accounts"] }),
         client.invalidateQueries({ queryKey: ["sync-runs"] }),
@@ -60,6 +63,13 @@ export function AccountsSection() {
     },
   });
   const latest = runs.data?.[0];
+  useEffect(() => {
+    if (latest && latest.status !== "RUNNING") {
+      void client.invalidateQueries({ queryKey: ["accounts"] });
+      void client.invalidateQueries({ queryKey: ["transactions"] });
+      void client.invalidateQueries({ queryKey: ["summary"] });
+    }
+  }, [client, latest]);
   const succeeded = runs.data?.find((run) => run.status === "SUCCEEDED");
   const error = sync.error ?? accounts.error ?? runs.error;
   return (
