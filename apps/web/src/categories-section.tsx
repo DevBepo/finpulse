@@ -7,6 +7,7 @@ import {
   fetchCategories,
   renameCategory,
 } from "./categories-api.js";
+import { SUMMARY_QUERY_KEY } from "./summary-section.js";
 
 export const CATEGORIES_QUERY_KEY = ["categories"] as const;
 
@@ -33,6 +34,7 @@ export function CategoriesSection() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ["transactions"] }),
+        queryClient.invalidateQueries({ queryKey: SUMMARY_QUERY_KEY }),
       ]);
     },
     onError: (error) => {
@@ -51,6 +53,7 @@ export function CategoriesSection() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ["transactions"] }),
+        queryClient.invalidateQueries({ queryKey: SUMMARY_QUERY_KEY }),
       ]);
     },
     onError: (error) => {
@@ -70,6 +73,7 @@ export function CategoriesSection() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ["transactions"] }),
+        queryClient.invalidateQueries({ queryKey: SUMMARY_QUERY_KEY }),
       ]);
     },
     onError: (error) => {
