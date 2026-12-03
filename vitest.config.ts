@@ -25,6 +25,7 @@ export default defineConfig({
       {
         test: {
           name: "integration",
+          fileParallelism: false,
           include: ["apps/api/test/**/*.integration.test.ts"],
           env: { TEST_DATABASE_URL: TEST_DATABASE_URL ?? "" },
         },

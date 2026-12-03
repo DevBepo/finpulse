@@ -1,8 +1,14 @@
+import { createOpenFinanceProvider } from "./adapters/pluggy/index.js";
 import { createApp } from "./app.js";
 import { readConfig } from "./config.js";
 
 const config = readConfig(process.env);
-const app = createApp({ databaseUrl: config.databaseUrl, logger: true });
+const app = createApp({
+  databaseUrl: config.databaseUrl,
+  logger: true,
+  timeZone: config.timeZone,
+  provider: createOpenFinanceProvider(config.pluggy),
+});
 
 let isShuttingDown = false;
 function shutdown() {
