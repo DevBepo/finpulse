@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { AccountsSection } from "./accounts-section.js";
 import { CategoriesSection } from "./categories-section.js";
+import { LedgerSection } from "./ledger-section.js";
 import { SummarySection } from "./summary-section.js";
 
 type HealthState = HealthResponse["status"] | "checking" | "unreachable";
@@ -113,6 +114,7 @@ export function App({ queryClient }: { queryClient?: QueryClient } = {}) {
 
         <AccountsSection />
         <SummarySection />
+        <LedgerSection />
         <CategoriesSection />
       </main>
     </QueryClientProvider>

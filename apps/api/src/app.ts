@@ -3,12 +3,15 @@ import { registerCategoryRoutes } from "./adapters/http/categories.js";
 import { registerHealthRoute } from "./adapters/http/health.js";
 import { registerSummaryRoutes } from "./adapters/http/summary.js";
 import { registerSyncRoutes } from "./adapters/http/sync.js";
+import { registerTransactionRoutes } from "./adapters/http/transactions.js";
 import { createDrizzleCategoryRepository } from "./adapters/persistence/category-repository.js";
+import { createLedgerRepository } from "./adapters/persistence/ledger-repository.js";
 import { createPostgres } from "./adapters/persistence/postgres.js";
 import { createSummaryRepository } from "./adapters/persistence/summary-repository.js";
 import { createSyncRepository } from "./adapters/persistence/sync-repository.js";
 import { createMockPluggyProvider } from "./adapters/pluggy/mock-provider.js";
 import { createCategoryService } from "./domain/category.js";
+import { createLedgerService } from "./domain/ledger.js";
 import type { OpenFinanceProvider } from "./domain/open-finance.js";
 import { createSyncService } from "./domain/sync.js";
 
@@ -35,6 +38,10 @@ export function createApp({
   app.addHook("onClose", database.close);
   registerHealthRoute(app, database.checkConnection);
   registerCategoryRoutes(app, categoryService);
+  registerTransactionRoutes(
+    app,
+    createLedgerService(createLedgerRepository(database.getDatabase)),
+  );
   registerSummaryRoutes(app, createSummaryRepository(database.getDatabase));
   registerSyncRoutes(
     app,

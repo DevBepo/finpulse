@@ -15,3 +15,4 @@ export const healthStatusCodes = {
 } as const satisfies Record<HealthResponse["status"], number>;
 export * from "./summary.js";
 export * from "./sync.js";
+export * from "./transactions.js";
