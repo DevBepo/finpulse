@@ -1,9 +1,11 @@
 import Fastify from "fastify";
 import { registerCategoryRoutes } from "./adapters/http/categories.js";
 import { registerHealthRoute } from "./adapters/http/health.js";
+import { registerSummaryRoutes } from "./adapters/http/summary.js";
 import { registerSyncRoutes } from "./adapters/http/sync.js";
 import { createDrizzleCategoryRepository } from "./adapters/persistence/category-repository.js";
 import { createPostgres } from "./adapters/persistence/postgres.js";
+import { createSummaryRepository } from "./adapters/persistence/summary-repository.js";
 import { createSyncRepository } from "./adapters/persistence/sync-repository.js";
 import { createMockPluggyProvider } from "./adapters/pluggy/mock-provider.js";
 import { createCategoryService } from "./domain/category.js";
@@ -35,6 +37,7 @@ export function createApp({
   app.addHook("onClose", database.close);
   registerHealthRoute(app, database.checkConnection);
   registerCategoryRoutes(app, categoryService);
+  registerSummaryRoutes(app, createSummaryRepository(database.getDatabase));
   registerSyncRoutes(
     app,
     createSyncService(
