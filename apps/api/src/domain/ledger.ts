@@ -31,12 +31,23 @@ export interface LedgerTransaction {
   totalInstallments: number | null;
   externalBillId: string | null;
 }
+export interface ManualOverrides {
+  categoryId?: string;
+  kind?: TransactionKind;
+}
+
 export interface LedgerRepository {
   list(filters: LedgerFilters): Promise<LedgerTransaction[]>;
+  updateOverrides(
+    id: string,
+    overrides: ManualOverrides,
+  ): Promise<"updated" | "transaction_not_found" | "invalid_category">;
 }
 export function createLedgerService(repository: LedgerRepository) {
   return {
     listTransactions: (filters: LedgerFilters) => repository.list(filters),
+    updateOverrides: (id: string, overrides: ManualOverrides) =>
+      repository.updateOverrides(id, overrides),
   };
 }
 export type LedgerService = ReturnType<typeof createLedgerService>;
