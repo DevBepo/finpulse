@@ -1,3 +1,7 @@
+import {
+  apiErrorResponseSchema,
+  transactionsListResponseSchema,
+} from "@finpulse/contracts";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -255,6 +259,131 @@ it("validates real YYYY-MM filters and rejects arrays or empty identifiers at th
         (await app.inject(`/api/transactions?month=${month}`)).statusCode,
       ).toBe(200);
     }
+  } finally {
+    await app.close();
+  }
+});
+
+it("keeps both Manual Overrides when a subsequent Sync Run posts and refreshes a Transaction", async () => {
+  let posted = false;
+  const occurredAt = new Date().toISOString();
+  const app = createApp({
+    databaseUrl,
+    provider: {
+      ...provider,
+      async fetchTransactions({ accountExternalId }) {
+        if (accountExternalId !== "card") return [];
+        return [
+          transaction(
+            "purchase",
+            "card",
+            occurredAt,
+            posted
+              ? {
+                  status: "POSTED",
+                  description: "Settled purchase",
+                  providerCategory: "Transport",
+                  defaultCategorySlug: "transport",
+                  kind: "INCOME",
+                }
+              : { status: "PENDING", description: "Pending purchase" },
+          ),
+        ];
+      },
+    },
+  });
+  try {
+    const sync = () => app.inject({ method: "POST", url: "/api/sync-runs" });
+    const read = async () => {
+      const response = await app.inject("/api/transactions");
+      expect(response.statusCode, response.body).toBe(200);
+      const { transactions } = transactionsListResponseSchema.parse(
+        response.json(),
+      );
+      expect(transactions).toHaveLength(1);
+      const [row] = transactions;
+      if (!row) throw new Error("Missing purchase Transaction");
+      return row;
+    };
+    expect((await sync()).json().syncRun.status).toBe("SUCCEEDED");
+    const pending = await read();
+    expect(pending).toMatchObject({ status: "PENDING", kind: "EXPENSE" });
+    const { category } = (
+      await app.inject({
+        method: "POST",
+        url: "/api/categories",
+        payload: { name: "Travel adjustment" },
+      })
+    ).json();
+    const patch = (id: string, payload: object) =>
+      app.inject({ method: "PATCH", url: `/api/transactions/${id}`, payload });
+
+    for (const [id, payload, status, code] of [
+      ["missing", { kind: "REFUND" }, 404, "TRANSACTION_NOT_FOUND"],
+      [
+        pending.id,
+        { categoryId: "missing", kind: "REFUND" },
+        400,
+        "INVALID_TRANSACTION_CATEGORY",
+      ],
+      [pending.id, { kind: "TRANSFER" }, 400, "INVALID_TRANSACTION_UPDATE"],
+      [pending.id, {}, 400, "INVALID_TRANSACTION_UPDATE"],
+      [
+        pending.id,
+        { kind: "REFUND", description: "tampered" },
+        400,
+        "INVALID_TRANSACTION_UPDATE",
+      ],
+    ] as const) {
+      const response = await patch(id, payload);
+      expect(response.statusCode, response.body).toBe(status);
+      expect(apiErrorResponseSchema.parse(response.json()).code).toBe(code);
+    }
+    expect(await read()).toEqual(pending);
+
+    const response = await patch(pending.id, {
+      categoryId: category.id,
+      kind: "REFUND",
+    });
+    expect(response.statusCode, response.body).toBe(204);
+    const overrides = {
+      categoryId: category.id,
+      categoryOverrideId: category.id,
+      categoryName: "Travel adjustment",
+      kind: "REFUND",
+      kindOverride: "REFUND",
+    };
+    expect(await read()).toEqual({ ...pending, ...overrides });
+
+    posted = true;
+    expect((await sync()).json().syncRun.status).toBe("SUCCEEDED");
+    const settled = await read();
+    expect(settled).toMatchObject({
+      ...overrides,
+      id: pending.id,
+      status: "POSTED",
+      description: "Settled purchase",
+      providerCategory: "Transport",
+      defaultKind: "INCOME",
+    });
+    expect(settled.defaultCategoryId).not.toBe(pending.defaultCategoryId);
+
+    expect(
+      (await patch(pending.id, { kind: "INTERNAL_TRANSFER" })).statusCode,
+    ).toBe(204);
+    expect(await read()).toEqual({
+      ...settled,
+      kind: "INTERNAL_TRANSFER",
+      kindOverride: "INTERNAL_TRANSFER",
+    });
+    expect(
+      (await patch(pending.id, { categoryId: pending.defaultCategoryId }))
+        .statusCode,
+    ).toBe(204);
+    expect(await read()).toMatchObject({
+      categoryOverrideId: pending.defaultCategoryId,
+      kindOverride: "INTERNAL_TRANSFER",
+    });
   } finally {
     await app.close();
   }

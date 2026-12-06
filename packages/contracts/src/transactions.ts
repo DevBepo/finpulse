@@ -16,6 +16,17 @@ export const transactionKindSchema = z.enum([
   "REFUND",
   "INTERNAL_TRANSFER",
 ]);
+export const updateTransactionRequestSchema = z
+  .strictObject({
+    categoryId: z.string().min(1).optional(),
+    kind: transactionKindSchema.optional(),
+  })
+  .refine(
+    ({ categoryId, kind }) => categoryId !== undefined || kind !== undefined,
+  );
+export type UpdateTransactionRequest = z.infer<
+  typeof updateTransactionRequestSchema
+>;
 export const transactionSchema = z.object({
   id: z.string().min(1),
   provider: z.string().min(1),

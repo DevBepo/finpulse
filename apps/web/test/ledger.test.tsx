@@ -2,6 +2,8 @@ import {
   accountsListResponseSchema,
   categoriesListResponseSchema,
   transactionsListResponseSchema,
+  type UpdateTransactionRequest,
+  updateTransactionRequestSchema,
 } from "@finpulse/contracts";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -15,6 +17,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { App, createAppQueryClient } from "../src/app.js";
 import { LedgerSection } from "../src/ledger-section.js";
+import { SummarySection } from "../src/summary-section.js";
 
 afterEach(() => {
   cleanup();
@@ -95,7 +98,7 @@ function lookup(url: string) {
   return null;
 }
 
-it("renders Accounting Date, Account type, Category, Pending, installment and kind badges with exact BRL centavos", async () => {
+it("renders Accounting Date, Account type, Category, Pending, installments and kind with exact BRL centavos", async () => {
   vi.stubGlobal(
     "fetch",
     async (url: string) =>
@@ -126,13 +129,19 @@ it("renders Accounting Date, Account type, Category, Pending, installment and ki
   expect(within(row).getByText("Food")).toBeDefined();
   expect(within(row).getByText("Pending")).toBeDefined();
   expect(within(row).getByText("2/3")).toBeDefined();
-  expect(within(row).getByText("Expense")).toBeDefined();
+  expect(
+    within(row).getByRole("combobox", { name: "Change kind" }),
+  ).toHaveProperty("value", "EXPENSE");
   expect(
     within(row).getByText(/90\.071\.992\.547\.409,91/).textContent,
   ).toMatch(/R\$\s90\.071\.992\.547\.409,91/);
-  expect(screen.getByText("Income")).toBeDefined();
-  expect(screen.getByText("Refund")).toBeDefined();
-  expect(screen.getByText("Internal Transfer")).toBeDefined();
+  expect(
+    screen
+      .getAllByRole("combobox", { name: "Change kind" })
+      .map((select) =>
+        select instanceof HTMLSelectElement ? select.value : null,
+      ),
+  ).toEqual(["EXPENSE", "INCOME", "REFUND", "INTERNAL_TRANSFER"]);
   expect(screen.getAllByText("Pending")).toHaveLength(1);
 });
 
@@ -276,4 +285,112 @@ it("refreshes the active ledger after sync and each Category mutation", async ()
   await screen.findByText("Ledger version 3");
   await user.click(screen.getByRole("button", { name: "Delete Trips" }));
   expect(await screen.findByText("Ledger version 4")).toBeDefined();
+});
+
+it("edits the Category and kind inline and refreshes the monthly summary after each edit", async () => {
+  const travel = { id: "travel", name: "Travel", slug: null, isSystem: false };
+  let current = { ...transaction, status: "POSTED", amountMinorUnits: 101 };
+  const patches: UpdateTransactionRequest[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url === "/api/categories") {
+      return Response.json({ categories: [category, travel] });
+    }
+    if (url === "/api/transactions/coffee" && init?.method === "PATCH") {
+      const patch = updateTransactionRequestSchema.parse(
+        JSON.parse(String(init.body)),
+      );
+      patches.push(patch);
+      if (patch.categoryId === travel.id) {
+        current = {
+          ...current,
+          categoryId: travel.id,
+          categoryName: travel.name,
+        };
+      }
+      if (patch.kind) current = { ...current, kind: patch.kind };
+      return new Response(null, { status: 204 });
+    }
+    if (url.startsWith("/api/summary?")) {
+      const spending = current.kind === "REFUND" ? -101 : 101;
+      return Response.json({
+        month: "2026-10",
+        currency: "BRL",
+        totalIncome: 0,
+        totalExpenses: spending,
+        netCashflow: -spending,
+        categories: [
+          {
+            categoryId: current.categoryId,
+            categoryName: current.categoryName,
+            netSpending: spending,
+          },
+        ],
+      });
+    }
+    return lookup(url) ?? Response.json({ transactions: [current] });
+  });
+  render(
+    <QueryClientProvider client={createAppQueryClient()}>
+      <LedgerSection />
+      <SummarySection initialMonth="2026-10" />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("rowheader", { name: "Food" });
+  const row = within(await screen.findByRole("row", { name: /Coffee/ }));
+  const categorySelect = row.getByRole("combobox", { name: "Change Category" });
+  const kindSelect = row.getByRole("combobox", { name: "Change kind" });
+  const user = userEvent.setup();
+  await user.selectOptions(categorySelect, travel.id);
+  const travelSummary = await screen.findByRole("rowheader", {
+    name: "Travel",
+  });
+  await waitFor(() => {
+    expect(categorySelect).toHaveProperty("value", travel.id);
+    expect(kindSelect).toHaveProperty("disabled", false);
+  });
+  await user.selectOptions(kindSelect, "REFUND");
+  await waitFor(() => {
+    expect(kindSelect).toHaveProperty("value", "REFUND");
+    expect(kindSelect).toHaveProperty("disabled", false);
+    expect(travelSummary.parentElement?.textContent).toContain("-R$ 1,01");
+  });
+  expect(patches).toEqual([{ categoryId: travel.id }, { kind: "REFUND" }]);
+});
+
+it("keeps the saved kind after a failed edit and lets the user retry", async () => {
+  let attempts = 0;
+  let kind = "EXPENSE";
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url === "/api/transactions/coffee" && init?.method === "PATCH") {
+      attempts++;
+      if (attempts === 1) {
+        return Response.json(
+          { code: "UNAVAILABLE", message: "Update unavailable. Try again." },
+          { status: 503 },
+        );
+      }
+      kind = JSON.parse(String(init.body)).kind;
+      return new Response(null, { status: 204 });
+    }
+    return (
+      lookup(url) ?? Response.json({ transactions: [{ ...transaction, kind }] })
+    );
+  });
+  mount();
+  const row = within(await screen.findByRole("row", { name: /Coffee/ }));
+  const select = row.getByRole("combobox", { name: "Change kind" });
+  const user = userEvent.setup();
+  await user.selectOptions(select, "INTERNAL_TRANSFER");
+  expect(await row.findByRole("alert")).toHaveProperty(
+    "textContent",
+    "Update unavailable. Try again.",
+  );
+  expect(select).toHaveProperty("value", "EXPENSE");
+  await user.selectOptions(select, "INTERNAL_TRANSFER");
+  await waitFor(() => {
+    expect(select).toHaveProperty("value", "INTERNAL_TRANSFER");
+    expect(select).toHaveProperty("disabled", false);
+    expect(row.queryByRole("alert")).toBeNull();
+  });
+  expect(attempts).toBe(2);
 });

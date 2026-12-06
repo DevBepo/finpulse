@@ -12,6 +12,29 @@ export function createLedgerRepository(
   getDatabase: () => Promise<AppDatabase>,
 ): LedgerRepository {
   return {
+    async updateOverrides(id, overrides) {
+      const db = await getDatabase();
+      return db.transaction(async (tx) => {
+        if (overrides.categoryId !== undefined) {
+          // Match Category deletion's lock order before touching the Transaction.
+          const [category] = await tx
+            .select({ id: c.id })
+            .from(c)
+            .where(eq(c.id, overrides.categoryId))
+            .for("key share");
+          if (!category) return "invalid_category";
+        }
+        const [updated] = await tx
+          .update(t)
+          .set({
+            categoryOverrideId: overrides.categoryId,
+            kindOverride: overrides.kind,
+          })
+          .where(eq(t.id, id))
+          .returning({ id: t.id });
+        return updated ? "updated" : "transaction_not_found";
+      });
+    },
     async list(filters) {
       const db = await getDatabase();
       const categoryId = sql<string>`coalesce(${t.categoryOverrideId}, ${t.defaultCategoryId})`;

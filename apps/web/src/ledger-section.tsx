@@ -1,15 +1,19 @@
 import {
   accountsListResponseSchema,
+  type CategoryDto,
   type TransactionDto,
   type TransactionsQuery,
+  transactionKindSchema,
   transactionsListResponseSchema,
   transactionsQuerySchema,
+  type UpdateTransactionRequest,
 } from "@finpulse/contracts";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { fetchCategories, readCategoryApiError } from "./categories-api.js";
 import { CATEGORIES_QUERY_KEY } from "./categories-section.js";
 import { formatMoney } from "./format-money.js";
+import { SUMMARY_QUERY_KEY } from "./summary-section.js";
 
 const kindLabels = {
   INCOME: "Income",
@@ -33,7 +37,38 @@ async function getJson(url: string, signal: AbortSignal) {
   return response.json();
 }
 
-function LedgerRow({ transaction: t }: { transaction: TransactionDto }) {
+function LedgerRow({
+  transaction: t,
+  categories,
+}: {
+  transaction: TransactionDto;
+  categories: CategoryDto[];
+}) {
+  const queryClient = useQueryClient();
+  const update = useMutation({
+    mutationFn: async (patch: UpdateTransactionRequest) => {
+      const response = await fetch(
+        `/api/transactions/${encodeURIComponent(t.id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        },
+      );
+      if (!response.ok)
+        throw await readCategoryApiError(
+          response,
+          "Unable to update Transaction. Try again.",
+        );
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["transactions"] }),
+        queryClient.invalidateQueries({ queryKey: SUMMARY_QUERY_KEY }),
+      ]);
+    },
+  });
+  const pending = update.isPending ? update.variables : undefined;
   return (
     <tr className="border-t border-[#e4ebe7]">
       <td className="whitespace-nowrap px-3 py-4">
@@ -56,6 +91,11 @@ function LedgerRow({ transaction: t }: { transaction: TransactionDto }) {
             </span>
           )}
         </div>
+        {update.error && (
+          <p className="mt-1 text-xs text-rose-900" role="alert">
+            {update.error.message}
+          </p>
+        )}
       </td>
       <td className="px-3 py-4">
         <p>{t.accountName}</p>
@@ -63,13 +103,44 @@ function LedgerRow({ transaction: t }: { transaction: TransactionDto }) {
           {t.accountType === "CHECKING" ? "Checking Account" : "Credit Card"}
         </p>
       </td>
-      <td className="px-3 py-4">{t.categoryName}</td>
       <td className="px-3 py-4">
-        <span
-          className={`whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium ${kindStyles[t.kind]}`}
+        <select
+          aria-label="Change Category"
+          className="max-w-44 rounded-md border border-[#d6e1db] bg-white px-2 py-1"
+          disabled={update.isPending || categories.length === 0}
+          value={pending?.categoryId ?? t.categoryId}
+          onChange={(event) =>
+            update.mutate({ categoryId: event.currentTarget.value })
+          }
         >
-          {kindLabels[t.kind]}
-        </span>
+          {!categories.some(({ id }) => id === t.categoryId) && (
+            <option value={t.categoryId}>{t.categoryName}</option>
+          )}
+          {categories.map(({ id, name }) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </td>
+      <td className="px-3 py-4">
+        <select
+          aria-label="Change kind"
+          className={`whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium ${kindStyles[t.kind]}`}
+          disabled={update.isPending}
+          value={pending?.kind ?? t.kind}
+          onChange={(event) =>
+            update.mutate({
+              kind: transactionKindSchema.parse(event.currentTarget.value),
+            })
+          }
+        >
+          {transactionKindSchema.options.map((kind) => (
+            <option key={kind} value={kind}>
+              {kindLabels[kind]}
+            </option>
+          ))}
+        </select>
       </td>
       <td className="whitespace-nowrap px-3 py-4 text-right font-medium tabular-nums">
         {formatMoney(t.amountMinorUnits, t.currency)}
@@ -230,7 +301,11 @@ export function LedgerSection() {
               </thead>
               <tbody>
                 {transactions.data.map((transaction) => (
-                  <LedgerRow key={transaction.id} transaction={transaction} />
+                  <LedgerRow
+                    key={transaction.id}
+                    transaction={transaction}
+                    categories={categories.data ?? []}
+                  />
                 ))}
               </tbody>
             </table>
