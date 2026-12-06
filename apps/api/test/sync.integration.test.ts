@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeEach, expect, it } from "vitest";
 import { migrateDatabase } from "../src/adapters/persistence/migrate.js";
+import { translatePluggyTransaction } from "../src/adapters/pluggy/translator.js";
 import { createApp } from "../src/app.js";
 import { Money } from "../src/domain/money.js";
 import type {
@@ -362,10 +363,10 @@ it("rejects concurrent Sync Runs across app instances before fetching the provid
 
 it("settles in place and cancels only vanished Pending Transactions inside the exact overlap window", async () => {
   const account: ProviderAccount = {
-    provider: "fixture",
-    externalId: "checking",
-    name: "Checking",
-    type: "CHECKING",
+    provider: "pluggy",
+    externalId: "card",
+    name: "Card",
+    type: "CREDIT_CARD",
     balanceMinorUnits: 100,
     currency: "BRL",
     creditLimit: null,
@@ -374,31 +375,40 @@ it("settles in place and cancels only vanished Pending Transactions inside the e
     id: string,
     occurredAt: Date,
     status: "PENDING" | "POSTED" = "PENDING",
-  ): ProviderTransaction => ({
-    provider: "fixture",
-    externalId: id,
-    accountExternalId: "checking",
-    description: id,
-    amount: new Money(100),
-    kind: "EXPENSE",
-    status,
-    occurredAt,
-    providerCategory: null,
-    defaultCategorySlug: "uncategorized",
-    installmentNumber: null,
-    totalInstallments: null,
-    externalBillId: null,
-  });
+    purchaseDate?: Date | string,
+  ): ProviderTransaction =>
+    translatePluggyTransaction(
+      {
+        id,
+        date: occurredAt,
+        description: id,
+        amount: 1,
+        status,
+        creditCardMetadata: { purchaseDate },
+      },
+      { accountExternalId: account.externalId, accountType: account.type },
+    );
+  const providerDate = new Date();
   let records = [
     transaction("settle", new Date()),
-    transaction("vanish", new Date()),
-    transaction("old", new Date()),
+    transaction("vanish", providerDate, "PENDING", "2026-01-01"),
+    transaction(
+      "old",
+      providerDate,
+      "PENDING",
+      new Date("2026-03-01T01:30:00Z"),
+    ),
     transaction("future", new Date()),
-    transaction("posted", new Date(), "POSTED"),
+    transaction(
+      "posted",
+      new Date("2026-03-04T15:00:00Z"),
+      "POSTED",
+      "2026-02-30",
+    ),
   ];
   const windows: { from: Date; to?: Date }[] = [];
   const provider: OpenFinanceProvider = {
-    providerName: "fixture",
+    providerName: "pluggy",
     async fetchAccounts() {
       return [account];
     },
@@ -412,6 +422,26 @@ it("settles in place and cancels only vanished Pending Transactions inside the e
     const first = (
       await app.inject({ method: "POST", url: "/api/sync-runs" })
     ).json().syncRun;
+    const ledger = (await app.inject("/api/transactions")).json().transactions;
+    expect(ledger).toContainEqual(
+      expect.objectContaining({
+        externalId: "vanish",
+        accountingDate: "2026-01-01",
+        occurredAt: providerDate.toISOString(),
+      }),
+    );
+    expect(ledger).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          externalId: "old",
+          accountingDate: "2026-02-28",
+        }),
+        expect.objectContaining({
+          externalId: "posted",
+          accountingDate: "2026-03-04",
+        }),
+      ]),
+    );
     const original = await db.execute(
       sql`SELECT id FROM transactions WHERE external_id = 'settle'`,
     );
@@ -468,28 +498,41 @@ it("expires stale locks and fences a resumed worker from writes or changing its 
     entered = resolve;
   });
   let calls = 0;
+  const committed: ProviderAccount = {
+    provider: "pluggy",
+    externalId: "committed",
+    name: "Committed",
+    type: "CHECKING",
+    balanceMinorUnits: 100,
+    currency: "BRL",
+    creditLimit: null,
+  };
   const provider: OpenFinanceProvider = {
-    providerName: "fixture",
+    providerName: "pluggy",
     async fetchAccounts() {
       calls++;
-      if (calls !== 1) return [];
-      entered();
+      return calls === 1
+        ? [committed, { ...committed, externalId: "stale" }]
+        : [];
+    },
+    async fetchTransactions({ accountExternalId }) {
+      if (accountExternalId === committed.externalId) {
+        return [
+          translatePluggyTransaction(
+            {
+              id: "first",
+              date: new Date(),
+              description: "Purchase",
+              amount: -1,
+            },
+            { accountExternalId, accountType: committed.type },
+          ),
+        ];
+      }
       await new Promise<void>((resolve) => {
         release = resolve;
+        entered();
       });
-      return [
-        {
-          provider: "fixture",
-          externalId: "stale",
-          name: "Stale",
-          type: "CHECKING",
-          balanceMinorUnits: 100,
-          currency: "BRL",
-          creditLimit: null,
-        },
-      ];
-    },
-    async fetchTransactions() {
       return [];
     },
   };
@@ -507,9 +550,17 @@ it("expires stale locks and fences a resumed worker from writes or changing its 
     expect(replacement.json().syncRun.status).toBe("SUCCEEDED");
     release();
     const expired = (await pending).json().syncRun;
-    expect(expired).toMatchObject({ status: "FAILED", inserted: 0 });
+    expect(expired).toMatchObject({
+      status: "FAILED",
+      fetched: 1,
+      inserted: 1,
+      updated: 0,
+      cancelled: 0,
+    });
     expect(expired.error).toMatch(/timed out.*try syncing again/i);
-    expect((await app.inject("/api/accounts")).json().accounts).toEqual([]);
+    expect((await app.inject("/api/accounts")).json().accounts).toEqual([
+      expect.objectContaining({ externalId: "committed" }),
+    ]);
     expect((await app.inject("/api/sync-runs")).json().syncRuns).toContainEqual(
       expired,
     );

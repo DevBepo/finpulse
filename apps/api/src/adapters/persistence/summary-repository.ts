@@ -1,10 +1,11 @@
-import { and, eq, gte, lt, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import {
   type SummaryRepository,
   summarizeMonth,
 } from "../../domain/summary.js";
 import type { AppDatabase } from "./category-repository.js";
 import { categoriesTable, transactionsTable } from "./schema.js";
+import { effectiveCategoryId, inAccountingMonth } from "./transaction-query.js";
 
 export function createSummaryRepository(
   getDatabase: () => Promise<AppDatabase>,
@@ -16,22 +17,9 @@ export function createSummaryRepository(
       const rows = await db
         .select({ transaction: transactionsTable, category: categoriesTable })
         .from(transactionsTable)
-        .innerJoin(
-          categoriesTable,
-          eq(
-            categoriesTable.id,
-            sql`coalesce(${transactionsTable.categoryOverrideId}, ${transactionsTable.defaultCategoryId})`,
-          ),
-        )
+        .innerJoin(categoriesTable, eq(categoriesTable.id, effectiveCategoryId))
         .where(
-          and(
-            eq(transactionsTable.status, "POSTED"),
-            gte(transactionsTable.accountingDate, `${month}-01`),
-            lt(
-              transactionsTable.accountingDate,
-              sql`${`${month}-01`}::date + interval '1 month'`,
-            ),
-          ),
+          and(eq(transactionsTable.status, "POSTED"), inAccountingMonth(month)),
         );
       return summarizeMonth(
         month,

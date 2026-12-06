@@ -138,6 +138,39 @@ describe("Pluggy ACL sign normalization and initial classification heuristics", 
     expect(income.kind).toBe("INCOME");
   });
 
+  it.each(["Pagamento recebido", "Payment received"])(
+    "uses %s as a bill-payment signal only on Credit Card credits",
+    (description) => {
+      const raw = {
+        id: "payment",
+        date: "2026-03-01",
+        description,
+        amount: 100,
+      };
+      expect(
+        translatePluggyTransaction(raw, {
+          accountExternalId: "checking",
+          accountType: "CHECKING",
+        }).kind,
+      ).toBe("INCOME");
+      expect(
+        translatePluggyTransaction(
+          { ...raw, amount: -100 },
+          {
+            accountExternalId: "card",
+            accountType: "CREDIT_CARD",
+          },
+        ).kind,
+      ).toBe("INTERNAL_TRANSFER");
+      expect(
+        translatePluggyTransaction(raw, {
+          accountExternalId: "card",
+          accountType: "CREDIT_CARD",
+        }).kind,
+      ).toBe("EXPENSE");
+    },
+  );
+
   it("classifies Checking Account bill payments and own-account transfers as INTERNAL_TRANSFER", () => {
     const billPaymentByDescription = translatePluggyTransaction(
       {

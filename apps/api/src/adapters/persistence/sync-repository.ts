@@ -36,15 +36,15 @@ export function createSyncRepository(
   getDatabase: () => Promise<AppDatabase>,
   staleLockTimeoutMs = 600_000,
 ): SyncRepository {
+  const expireStaleRuns = sql`UPDATE sync_runs SET status = 'FAILED', finished_at = clock_timestamp(), error = 'Sync timed out. The previous worker stopped responding. Try syncing again.' WHERE status = 'RUNNING' AND started_at <= clock_timestamp() - (${staleLockTimeoutMs} * interval '1 millisecond')`;
+
   return {
     async start(startedAt) {
       const db = await getDatabase();
       return db.transaction(async (tx) => {
         // Serialize acquisition across all processes; the partial unique index is the final invariant.
         await tx.execute(sql`SELECT pg_advisory_xact_lock(61374601)`);
-        await tx.execute(
-          sql`UPDATE sync_runs SET status = 'FAILED', finished_at = clock_timestamp(), error = 'Sync timed out. The previous worker stopped responding. Try syncing again.' WHERE status = 'RUNNING' AND started_at <= clock_timestamp() - (${staleLockTimeoutMs} * interval '1 millisecond')`,
-        );
+        await tx.execute(expireStaleRuns);
         const active = await tx.execute(
           sql`SELECT id FROM sync_runs WHERE status = 'RUNNING'`,
         );
@@ -118,16 +118,16 @@ export function createSyncRepository(
           sql`UPDATE transactions SET status = 'CANCELLED' WHERE account_id = ${accountId} AND status = 'PENDING' AND occurred_at >= ${window.from.toISOString()} AND occurred_at <= ${window.to.toISOString()} ${absent} RETURNING id`,
         );
         counts.cancelled = cancelled.length;
+        // Commit run totals with the Account so expiry can report completed work.
         await tx.execute(
           sql`UPDATE sync_runs SET fetched = fetched + ${counts.fetched}, inserted = inserted + ${counts.inserted}, updated = updated + ${counts.updated}, cancelled = cancelled + ${counts.cancelled} WHERE id = ${runId}`,
         );
-        return counts;
       });
     },
-    async finish(id, status, counts, finishedAt, error) {
+    async finish(id, status, finishedAt, error) {
       const db = await getDatabase();
       const rows = await db.execute<RunRow>(
-        sql`UPDATE sync_runs SET status = ${status}, finished_at = ${finishedAt.toISOString()}, fetched = ${counts.fetched}, inserted = ${counts.inserted}, updated = ${counts.updated}, cancelled = ${counts.cancelled}, error = ${error} WHERE id = ${id} AND status = 'RUNNING' RETURNING *`,
+        sql`UPDATE sync_runs SET status = ${status}, finished_at = ${finishedAt.toISOString()}, error = ${error} WHERE id = ${id} AND status = 'RUNNING' RETURNING *`,
       );
       const row =
         rows[0] ??
@@ -141,9 +141,7 @@ export function createSyncRepository(
     },
     async listRuns() {
       const db = await getDatabase();
-      await db.execute(
-        sql`UPDATE sync_runs SET status = 'FAILED', finished_at = clock_timestamp(), error = 'Sync timed out. The previous worker stopped responding. Try syncing again.' WHERE status = 'RUNNING' AND started_at <= clock_timestamp() - (${staleLockTimeoutMs} * interval '1 millisecond')`,
-      );
+      await db.execute(expireStaleRuns);
       return (
         await db.execute<RunRow>(
           sql`SELECT * FROM sync_runs ORDER BY started_at DESC, id DESC LIMIT 20`,

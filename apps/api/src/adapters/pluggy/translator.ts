@@ -103,6 +103,30 @@ function parsePluggyDate(value: Date | string, transactionId: string): Date {
   return parsed;
 }
 
+function parsePurchaseDate(value: Date | string | null | undefined) {
+  if (value instanceof Date) {
+    return Number.isFinite(value.getTime()) ? value : undefined;
+  }
+  if (!value) return undefined;
+
+  const date = /^(\d{4}-\d{2}-\d{2})(?:T.*(?:Z|[+-]\d{2}:?\d{2}))?$/.exec(
+    value,
+  )?.[1];
+  if (!date) return undefined;
+
+  // JavaScript rolls impossible days (such as February 30) into the next month.
+  const calendarDate = new Date(date);
+  if (
+    !Number.isFinite(calendarDate.getTime()) ||
+    calendarDate.toISOString().slice(0, 10) !== date
+  )
+    return undefined;
+
+  if (value === date) return date;
+  const instant = new Date(value);
+  return Number.isFinite(instant.getTime()) ? instant : undefined;
+}
+
 function mapTransactionStatus(
   status: string | null | undefined,
 ): ProviderTransactionStatus {
@@ -183,6 +207,10 @@ export function translatePluggyTransaction(
   const kind = classifyPluggyTransaction(raw, context.accountType);
   const status = mapTransactionStatus(raw.status);
   const occurredAt = parsePluggyDate(raw.date, externalId);
+  const purchaseDate =
+    context.accountType === "CREDIT_CARD" && kind === "EXPENSE"
+      ? parsePurchaseDate(raw.creditCardMetadata?.purchaseDate)
+      : undefined;
 
   const rawCategoryTrimmed = raw.category?.trim() ?? "";
   const providerCategory =
@@ -206,6 +234,7 @@ export function translatePluggyTransaction(
     kind,
     status,
     occurredAt,
+    ...(purchaseDate === undefined ? {} : { purchaseDate }),
     providerCategory,
     defaultCategorySlug,
     installmentNumber,

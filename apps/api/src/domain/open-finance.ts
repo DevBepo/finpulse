@@ -51,6 +51,8 @@ export type ProviderTransaction = {
   readonly kind: TransactionKind;
   readonly status: ProviderTransactionStatus;
   readonly occurredAt: Date;
+  /** A purchase instant or a provider-supplied calendar date (YYYY-MM-DD). */
+  readonly purchaseDate?: Date | string;
   readonly providerCategory: string | null;
   readonly defaultCategorySlug: DefaultCategorySlug;
   readonly installmentNumber: number | null;

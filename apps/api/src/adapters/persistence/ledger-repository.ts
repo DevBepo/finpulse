@@ -7,6 +7,7 @@ import {
   categoriesTable as c,
   transactionsTable as t,
 } from "./schema.js";
+import { effectiveCategoryId, inAccountingMonth } from "./transaction-query.js";
 
 export function createLedgerRepository(
   getDatabase: () => Promise<AppDatabase>,
@@ -37,7 +38,6 @@ export function createLedgerRepository(
     },
     async list(filters) {
       const db = await getDatabase();
-      const categoryId = sql<string>`coalesce(${t.categoryOverrideId}, ${t.defaultCategoryId})`;
       const kind = sql<TransactionKind>`coalesce(${t.kindOverride}, ${t.defaultKind})`;
       const rows = await db
         .select({
@@ -52,7 +52,7 @@ export function createLedgerRepository(
           currency: t.currency,
           occurredAt: t.occurredAt,
           accountingDate: t.accountingDate,
-          categoryId,
+          categoryId: effectiveCategoryId,
           categoryName: c.name,
           kind,
           defaultCategoryId: t.defaultCategoryId,
@@ -67,15 +67,15 @@ export function createLedgerRepository(
         })
         .from(t)
         .innerJoin(a, eq(t.accountId, a.id))
-        .innerJoin(c, eq(categoryId, c.id))
+        .innerJoin(c, eq(effectiveCategoryId, c.id))
         .where(
           and(
             inArray(t.status, ["POSTED", "PENDING"]),
-            filters.month
-              ? sql`${t.accountingDate} >= ${`${filters.month}-01`}::date AND ${t.accountingDate} < ${`${filters.month}-01`}::date + interval '1 month'`
-              : undefined,
+            filters.month ? inAccountingMonth(filters.month) : undefined,
             filters.accountId ? eq(t.accountId, filters.accountId) : undefined,
-            filters.categoryId ? eq(categoryId, filters.categoryId) : undefined,
+            filters.categoryId
+              ? eq(effectiveCategoryId, filters.categoryId)
+              : undefined,
             filters.search
               ? sql`strpos(lower(${t.description}), lower(${filters.search})) > 0`
               : undefined,

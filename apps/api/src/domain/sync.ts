@@ -40,11 +40,10 @@ export interface SyncRepository {
     syncedAt: Date,
     window: { from: Date; to: Date },
     runId: string,
-  ): Promise<SyncCounts>;
+  ): Promise<void>;
   finish(
     id: string,
     status: "SUCCEEDED" | "FAILED",
-    counts: SyncCounts,
     finishedAt: Date,
     error: string | null,
   ): Promise<SyncRun>;
@@ -86,12 +85,6 @@ export function createSyncService(
     async sync(): Promise<SyncRun> {
       const startedAt = new Date();
       const run = await repository.start(startedAt);
-      const counts: SyncCounts = {
-        fetched: 0,
-        inserted: 0,
-        updated: 0,
-        cancelled: 0,
-      };
       try {
         const from = syncWindowStart(
           startedAt,
@@ -114,36 +107,28 @@ export function createSyncService(
               );
             return {
               ...transaction,
-              accountingDate: toAccountingDate(
-                transaction.occurredAt,
-                timeZone,
-              ),
+              accountingDate:
+                typeof transaction.purchaseDate === "string"
+                  ? transaction.purchaseDate
+                  : toAccountingDate(
+                      transaction.purchaseDate ?? transaction.occurredAt,
+                      timeZone,
+                    ),
             };
           });
-          const result = await repository.reconcile(
+          await repository.reconcile(
             account,
             reconciled,
             new Date(),
             { from, to: startedAt },
             run.id,
           );
-          counts.fetched += result.fetched;
-          counts.inserted += result.inserted;
-          counts.updated += result.updated;
-          counts.cancelled += result.cancelled;
         }
-        return await repository.finish(
-          run.id,
-          "SUCCEEDED",
-          counts,
-          new Date(),
-          null,
-        );
+        return await repository.finish(run.id, "SUCCEEDED", new Date(), null);
       } catch (error) {
         return repository.finish(
           run.id,
           "FAILED",
-          counts,
           new Date(),
           syncFailureMessage(error),
         );

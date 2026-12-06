@@ -45,10 +45,8 @@ const OWN_ACCOUNT_TRANSFER_CATEGORIES = new Set([
 const BILL_PAYMENT_DESCRIPTION_PATTERNS: readonly RegExp[] = [
   /\b(?:pagamento|pagto|pgto|pag)\b.*\b(?:fatura|cartao(?:\s+de\s+credito)?)\b/,
   /\bfatura\b.*\b(?:cartao|inter|paga|pagamento|pagto|pgto)\b/,
-  /\bpagamento\s+recebido\b/,
   /\bcredit\s+card\s+(?:bill\s+)?payment\b/,
   /\bbill\s+payment\b/,
-  /\bpayment\s+received\b/,
   /\bdebito\s+automatico\s+fatura\b/,
   /\bpagto\s+debito\s+conta\b/,
 ];
@@ -70,15 +68,19 @@ function combinedDescriptions(raw: RawPluggyTransaction): string {
     .join(" ");
 }
 
-function isBillPaymentSignal(raw: RawPluggyTransaction): boolean {
+function isBillPaymentSignal(
+  raw: RawPluggyTransaction,
+  isCardCredit = false,
+): boolean {
   const category = normalizeText(raw.category);
   if (BILL_PAYMENT_CATEGORIES.has(category)) {
     return true;
   }
 
   const text = combinedDescriptions(raw);
-  return BILL_PAYMENT_DESCRIPTION_PATTERNS.some((pattern) =>
-    pattern.test(text),
+  return (
+    BILL_PAYMENT_DESCRIPTION_PATTERNS.some((pattern) => pattern.test(text)) ||
+    (isCardCredit && /\b(?:pagamento recebido|payment received)\b/.test(text))
   );
 }
 
@@ -156,5 +158,5 @@ export function classifyPluggyTransaction(
     return "EXPENSE";
   }
 
-  return isBillPaymentSignal(raw) ? "INTERNAL_TRANSFER" : "REFUND";
+  return isBillPaymentSignal(raw, true) ? "INTERNAL_TRANSFER" : "REFUND";
 }
