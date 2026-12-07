@@ -2,6 +2,9 @@ import net from "node:net";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
+import type { AppDatabase } from "./category-repository.js";
+import { migrateDatabase } from "./migrate.js";
+import * as schema from "./schema.js";
 
 const DEFAULT_HEALTH_CHECK_TIMEOUT_MS = 2_000;
 
@@ -92,6 +95,9 @@ export function createPostgres(
   let probe: ProbeHandle | undefined;
   let pendingCheck: Promise<void> | undefined;
   const pendingDisposals = new Set<Promise<void>>();
+  let appClient: ReturnType<typeof postgres> | undefined;
+  let appDatabase: AppDatabase | undefined;
+  let schemaReady: Promise<void> | undefined;
   let closed = false;
 
   function disposeProbe(target: ProbeHandle | undefined): Promise<void> {
@@ -202,9 +208,35 @@ export function createPostgres(
       });
       return pendingCheck;
     },
+    async getDatabase(): Promise<AppDatabase> {
+      if (closed) {
+        throw new Error("Database client is closed");
+      }
+      if (!appClient || !appDatabase) {
+        appClient = postgres(databaseUrl, { onnotice: () => {} });
+        appDatabase = drizzle(appClient, { schema });
+      }
+      const db = appDatabase;
+      schemaReady ??= migrateDatabase(db).catch((error: unknown) => {
+        schemaReady = undefined;
+        throw error;
+      });
+      await schemaReady;
+      return db;
+    },
     async close() {
       closed = true;
-      await Promise.all([disposeProbe(probe), ...pendingDisposals]);
+      const clientToClose = appClient;
+      appClient = undefined;
+      appDatabase = undefined;
+      schemaReady = undefined;
+      await Promise.all([
+        disposeProbe(probe),
+        ...pendingDisposals,
+        clientToClose
+          ? clientToClose.end({ timeout: 5 }).catch(() => {})
+          : Promise.resolve(),
+      ]);
     },
   };
 }
